@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
   SafeAreaView,
@@ -11,16 +11,59 @@ import {
   Modal,
   Alert,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
 
 export default function App() {
-  const [books, setBooks] = useState([]); // เริ่มต้นไม่มีหนังสือ
+  const [authenticated, setAuthenticated] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
 
+  const [books, setBooks] = useState([]); 
   const [modalVisible, setModalVisible] = useState(false);
   const [viewModalVisible, setViewModalVisible] = useState(false);
   const [editingBook, setEditingBook] = useState(null);
   const [form, setForm] = useState({ title: '', author: '', year: '', description: '' });
 
+  // ฟังก์ชันยืนยันตัวตน
+  const authenticate = async () => {
+    try {
+      const compatible = await LocalAuthentication.hasHardwareAsync();
+      if (!compatible) {
+        Alert.alert('ไม่รองรับ', 'อุปกรณ์นี้ไม่รองรับการยืนยันตัวตน');
+        setAuthenticated(true); // ให้เข้าใช้งานได้เลย
+        return;
+      }
+
+      const enrolled = await LocalAuthentication.isEnrolledAsync();
+      if (!enrolled) {
+        Alert.alert('ไม่พบข้อมูลยืนยันตัวตน', 'กรุณาตั้งค่าการสแกนนิ้ว/ใบหน้าก่อน');
+        setAuthenticated(true);
+        return;
+      }
+
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'เข้าสู่ระบบเพื่อใช้งานแอพ',
+        fallbackLabel: 'ป้อนรหัสผ่าน',
+      });
+
+      if (result.success) {
+        setAuthenticated(true);
+      } else {
+        Alert.alert('การยืนยันล้มเหลว', 'คุณไม่สามารถเข้าใช้งานแอพได้');
+      }
+    } catch (e) {
+      console.log(e);
+    } finally {
+      setCheckingAuth(false);
+    }
+  };
+
+  useEffect(() => {
+    authenticate();
+  }, []);
+
+  // =============== CRUD ฟังก์ชัน ===============
   const createBook = () => {
     if (!form.title.trim()) {
       Alert.alert('กรอกชื่อหนังสือ');
@@ -86,10 +129,32 @@ export default function App() {
     </TouchableOpacity>
   );
 
+  // ถ้ายังตรวจสอบอยู่
+  if (checkingAuth) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#2b8aef" />
+        <Text style={{ marginTop: 12 }}>กำลังตรวจสอบสิทธิ์...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  // ถ้าไม่ผ่านการยืนยัน
+  if (!authenticated) {
+    return (
+      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <Text style={{ fontSize: 18, fontWeight: '700', marginBottom: 12 }}>คุณไม่ได้รับสิทธิ์เข้าใช้งาน</Text>
+        <TouchableOpacity style={styles.btnPrimary} onPress={authenticate}>
+          <Text style={{ color: 'white' }}>ลองใหม่</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+  // ถ้าผ่านแล้ว แสดงหน้าหลัก
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar style="auto" />
-
       <View style={styles.header}>
         <Text style={styles.headerTitle}>MY BOOKSHELF</Text>
       </View>
@@ -107,6 +172,7 @@ export default function App() {
         <Text style={styles.fabText}>＋</Text>
       </TouchableOpacity>
 
+      {/* Modal สำหรับเพิ่ม/แก้ไขหนังสือ */}
       <Modal
         visible={modalVisible}
         animationType="slide"
@@ -131,6 +197,7 @@ export default function App() {
         </View>
       </Modal>
 
+      {/* Modal สำหรับดูรายละเอียด */}
       <Modal
         visible={viewModalVisible}
         animationType="fade"
@@ -152,7 +219,6 @@ export default function App() {
           </View>
         </View>
       </Modal>
-
     </SafeAreaView>
   );
 }
